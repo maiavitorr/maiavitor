@@ -65,6 +65,22 @@ na produção volta a 23,4. Corpo de 9 mm + flange de 1,5 mm, como no projeto an
 2. **Plano B (se não for viável rebarbar):** tampa externa (luva) que cobre a ponta por fora, com o mesmo furo Ø 19,50 da
    bucha nº 6 — não depende do interior da haste. Exige novo modelo e um teste curto.
 
+## Produção v3 — tudo numa placa, PETG preto (slot 2), placa lisa (01/12/2026)
+- 24 buchas (à frente, 8 por fileira) + 24 tampas (atrás, 6 por fileira) na **mesma placa**, bem apertado (folga ≈ 3 mm
+  entre flanges): ocupa 219 × 230 mm dos 256 × 256. Mesmos nomes dos arquivos antigos (`Bucha_Centro_00…23`, `Tampa16_60_00…23`).
+- Todas as peças no **filamento 2**, com o perfil oficial **Generic PETG @BBL A1** (255 °C, fluxo 0,95, cor preta). Só o slot 2
+  mudou (44 chaves); os outros 3 slots e o resto do perfil da A1 ficaram iguais ao projeto original.
+- Tipo de mesa no arquivo: **Cool Plate** (como pedido). Atenção: no perfil oficial o PETG tem **0 °C** na Cool Plate, que o
+  Studio entende como "filamento não suportado nessa placa". Para a PEI lisa da A1 o item do Studio é
+  **"Smooth PEI Plate / High Temp Plate"** (PETG 80 °C oficial). Confirmar qual é o nome impresso na sua placa.
+- PETG gruda muito na PEI lisa: passar cola bastão fina como desmoldante.
+- Se o AMS tiver um PETG preto de marca específica, usar "sincronizar com o AMS" no Studio troca o Generic pelo seu preset.
+- Estimativa: ≈ 121 g (PrusaSlicer, 3 paredes, 5 % de preenchimento); tempo real: ver no Studio.
+- Gerar de novo: `python3 gerar_projeto.py --producao --tampa 7 --bucha 6 --uma-placa --petg-slot 2 --cama "Cool Plate"
+  --nome TAMPAS_BUCHAS_HASTE_ACO_producao_v3_1placa_PETG`.
+- Perfil PETG usado: `perfis_bambu/Generic_PETG_BBL_A1_mesclado.json` (herança já resolvida) — baixado em 01/12/2026 de
+  `github.com/bambulab/BambuStudio/resources/profiles/BBL/filament` (`Generic PETG @BBL A1` ← `@base` ← `fdm_filament_pet` ← `fdm_filament_common`).
+
 ## Como testar (placa de teste)
 1. Abrir `TAMPAS_BUCHAS_HASTE_ACO_teste_v2.3mf` no Bambu Studio e imprimir com o **mesmo filamento** do lote final
    (o projeto vem com o filamento 1 do projeto do dachshund — troque pelo seu).
@@ -89,6 +105,7 @@ na produção volta a 23,4. Corpo de 9 mm + flange de 1,5 mm, como no projeto an
   ≈ 4,9 g por placa de buchas e ≈ 26 g por placa de tampas.
   Posições das placas 2–5 seguem o que se sabe do formato do Bambu Studio (não testado no Studio): se as peças
   aparecerem fora da placa, usar "Arrange all" (A) ou abrir placa por placa.
+- `TAMPAS_BUCHAS_HASTE_ACO_producao_v3_1placa_PETG.3mf` — **produção em 1 placa, PETG slot 2** (ver seção acima)
 - `TAMPAS_BUCHAS_HASTE_ACO_teste_v2_placa.stl` — mesma placa em um único STL
 - `TAMPAS_BUCHAS_HASTE_ACO_teste_v2_preview.png` / `_3d.png` — conferência visual
 - `gerar_projeto.py` (gerador) · `verificar_projeto.py` (confere o .3mf: malhas, diâmetros, números gravados)

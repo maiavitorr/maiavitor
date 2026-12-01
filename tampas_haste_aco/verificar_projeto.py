@@ -62,6 +62,42 @@ def centros_originais(tipo):
     return out
 
 
+def verificar_perfil(z, cfg, nome_cfg):
+    """Filamento, extruder e mesa do projeto, comparados com o perfil original da A1 (projeto do dachshund)."""
+    import json, os
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "AMS_DOG_CANDLE_dachshund_dapple.3mf")
+    ps0 = json.loads(zipfile.ZipFile(base).read("Metadata/project_settings.config"))
+    ps = json.loads(z.read("Metadata/project_settings.config"))
+    print("\n== perfil do projeto (filamento, mesa) contra o original da A1")
+    check(set(ps) == set(ps0), f"mesmas {len(ps0)} chaves de configuração do projeto original")
+    slot = [i for i, (a, b) in enumerate(zip(ps["filament_type"], ps0["filament_type"])) if a != b]
+    ext = {next(md.get("value") for md in o.findall("metadata") if md.get("key") == "extruder") for o in cfg.findall("object")}
+    mudou = [k for k in ps if ps[k] != ps0[k]]
+    extras = [k for k in mudou if k != "curr_bed_type"]
+    print(f"  --   chaves alteradas em relação ao original: {len(mudou)} (curr_bed_type: {ps0['curr_bed_type']!r} → {ps['curr_bed_type']!r})")
+    if not slot:
+        check(not extras and ext == {"1"}, "sem troca de filamento: só o tipo de mesa pode mudar; peças no filamento 1")
+        return
+    check(len(slot) == 1, f"troca de filamento em um único slot: {slot[0] + 1}")
+    i = slot[0]
+    petg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "perfis_bambu", "Generic_PETG_BBL_A1_mesclado.json")))
+    check(ext == {str(i + 1)}, f"todas as peças atribuídas ao filamento {i + 1} (extruder={sorted(ext)})")
+    fora = [k for k in extras if not (isinstance(ps[k], list) and len(ps[k]) == len(ps0[k])
+                                      and all(a == b for j, (a, b) in enumerate(zip(ps[k], ps0[k])) if j != i))]
+    check(not fora, f"as outras posições (slots) de todas as listas ficaram intactas ({len(extras)} chaves alteradas só no slot {i + 1})"
+          + (f" — FORA: {fora[:5]}" if fora else ""))
+    check(all(ps[k][i] == (petg[k][0] if isinstance(petg[k], list) else petg[k])
+              for k in extras if k in petg and k not in ("filament_settings_id", "filament_ids", "filament_colour")),
+          "valores do slot idênticos ao perfil oficial Generic PETG @BBL A1")
+    print(f"  --   slot {i + 1}: {ps['filament_settings_id'][i]} · tipo {ps['filament_type'][i]} · cor {ps['filament_colour'][i]} · "
+          f"bico {ps['nozzle_temperature'][i]}°C · fluxo {ps['filament_flow_ratio'][i]} · mesa: cool {ps['cool_plate_temp'][i]} / "
+          f"eng {ps['eng_plate_temp'][i]} / smooth-high {ps['hot_plate_temp'][i]} / textured {ps['textured_plate_temp'][i]}")
+    check((ps["filament_type"][i], ps["nozzle_temperature"][i], ps["filament_flow_ratio"][i], ps["hot_plate_temp"][i],
+           ps["cool_plate_temp"][i]) == ("PETG", "255", "0.95", "80", "0"), "valores oficiais do PETG: 255 °C, fluxo 0,95, placa lisa/high 80 °C, Cool Plate 0 (= sem suporte)")
+    outros = [j for j in range(len(ps["filament_type"])) if j != i]
+    check(all(ps["filament_settings_id"][j] == ps0["filament_settings_id"][j] for j in outros), "demais slots do AMS iguais ao original")
+
+
 def origem(k, n):
     """Origem da placa k (0-based) com n placas — regra do Bambu Studio (premissa: o 3MF guarda posições globais)."""
     v = n ** 0.5
@@ -84,6 +120,7 @@ def main_producao(z, nomes, topo, itens, nome_cfg, cfg):
     check(len(topo) == len(itens) == len(nome_cfg) == len(placa_de), "contagens iguais (3dmodel, build, model_settings, placas)")
     check(set(nome_cfg) == set(placa_de) == {o.get("id") for o in topo}, "ids consistentes entre os arquivos e atribuídos a uma placa")
 
+    verificar_perfil(z, cfg, nome_cfg)
     pecas = {}
     for o in topo:
         oid = o.get("id")
@@ -109,15 +146,18 @@ def main_producao(z, nomes, topo, itens, nome_cfg, cfg):
         c = np.array([((m.bounds[0] + m.bounds[1]) / 2)[:2] for _, m in grupo]); r = np.array([max(m.extents[:2]) / 2 for _, m in grupo])
         folga = min([np.linalg.norm(c[i] - c[j]) - r[i] - r[j] for i in range(len(c)) for j in range(i + 1, len(c))] or [99])
         tipo = "buchas" if grupo[0][0].lower().startswith("bucha") else "tampas"
+        if len({g[0][:5].lower() for g in grupo}) > 1:
+            tipo = "buchas + tampas"
         check(b[:, 0, :2].min() >= 5 and b[:, 1, :2].max() <= 251 and folga >= 2.0,
               f"placa {k + 1}: {len(grupo):>2} {tipo} · X {b[:,0,0].min():.1f}…{b[:,1,0].max():.1f} · Y {b[:,0,1].min():.1f}…{b[:,1,1].max():.1f} "
               f"(mesa 0–256) · menor distância {folga:.1f} mm")
-        check(len({g[0][:5].lower() for g in grupo}) == 1, f"placa {k + 1}: só um tipo de peça")
-        # mesmo padrão dos arquivos antigos (6un): conjunto de centros idêntico ao do `Tampas_6un` / `Buchas_6un`
-        orig = centros_originais("tampa" if tipo == "tampas" else "bucha")
-        meus = {(round(float(x), 1), round(float(y), 1)) for x, y in c}
-        check(len(grupo) == 6 and meus == orig, f"placa {k + 1}: 6 peças nas mesmas posições do arquivo antigo "
-                                                f"({sorted(meus)[:3]}… = {sorted(orig)[:3]}…)")
+        if n > 1:
+            check(len({g[0][:5].lower() for g in grupo}) == 1, f"placa {k + 1}: só um tipo de peça")
+        if n > 1:   # mesmo padrão dos arquivos antigos (6un): centros idênticos aos de `Tampas_6un` / `Buchas_6un`
+            orig = centros_originais("tampa" if tipo == "tampas" else "bucha")
+            meus = {(round(float(x), 1), round(float(y), 1)) for x, y in c}
+            check(len(grupo) == 6 and meus == orig, f"placa {k + 1}: 6 peças nas mesmas posições do arquivo antigo "
+                                                    f"({sorted(meus)[:3]}… = {sorted(orig)[:3]}…)")
 
     print("\n== medidas NA MALHA contra o declarado, e ausência de texto gravado (todas as peças; imprime a primeira e a última de cada tipo)")
     todas_ok = True

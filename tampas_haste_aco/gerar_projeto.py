@@ -10,6 +10,7 @@ e monta uma placa de TESTE com vários tamanhos parecidos, cada peça identific�
   Cada peça leva APENAS um número gravado (a tabela número → medida fica no README).
 
 Produção (depois do teste): python3 gerar_projeto.py --producao --tampa 7 --bucha 6 [--qtd-tampas 24 --qtd-buchas 24]
+  tudo na mesma placa, PETG no slot 2, mesa lisa:  ... --uma-placa --petg-slot 2 --cama "Cool Plate"
 
 Saídas (pasta --saida):
   <nome>.3mf           projeto completo (perfil da A1 copiado do seu projeto do dachshund)
@@ -22,6 +23,7 @@ Dependências: numpy, scipy, networkx, shapely, rtree, trimesh, manifold3d, matp
 from __future__ import annotations
 
 import argparse
+import json
 import uuid
 import zipfile
 from pathlib import Path
@@ -35,6 +37,11 @@ from PIL import Image, ImageDraw
 
 AQUI = Path(__file__).resolve().parent
 BASE_3MF = AQUI.parent / "AMS_DOG_CANDLE_dachshund_dapple.3mf"   # fonte do perfil da A1
+# Perfil oficial "Generic PETG @BBL A1" (herança já resolvida: common → pet → @base → @BBL A1), baixado de
+# github.com/bambulab/BambuStudio/resources/profiles/BBL/filament em 01/12/2026
+PERFIL_PETG = AQUI / "perfis_bambu" / "Generic_PETG_BBL_A1_mesclado.json"
+_META_PERFIL = {"type", "name", "inherits", "from", "setting_id", "instantiation", "compatible_printers",
+                "compatible_printers_condition", "filament_id", "description"}
 DATA = "2026-11-26"
 SEGMENTOS = 360          # facetas por círculo (erro de diâmetro < 0,001 mm)
 
@@ -163,6 +170,31 @@ def montar_producao(tn: int, bn: int, n_tampas: int, n_buchas: int, por_placa: i
     return pecas, dict(d_pino=d_pino, od=od, furo=furo)
 
 
+def montar_producao_1placa(tn: int, bn: int, n_tampas: int, n_buchas: int):
+    """Tudo na MESMA placa, bem apertado (folga de ~3 mm entre flanges): buchas à frente (8 por fileira, passo 27),
+    tampas atrás (6 por fileira, passo 37). Com 24 + 24 ocupa 219 × 230 mm dos 256 × 256 da mesa."""
+    d_pino, od, furo = T_PINOS[tn - 1], B_OD[bn - 1], B_FURO[bn - 1]
+    mb = para_trimesh(bucha(od, furo, 0, B_FLANGE_D))
+    mt = para_trimesh(tampa(d_pino, 0))
+    pc, pb, gap, cols_t, cols_b = 37.0, 27.0, 8.0, 6, 8
+    lin_t, lin_b = -(-n_tampas // cols_t), -(-n_buchas // cols_b)
+    alt_t, alt_b = (lin_t - 1) * pc + T_FLANGE_D, (lin_b - 1) * pb + B_FLANGE_D
+    y0 = CENTRO[1] - (alt_t + gap + alt_b) / 2
+    assert alt_t + gap + alt_b <= 256 - 2 * 10, "não cabe numa placa com 10 mm de margem"
+    pecas = []
+    for i in range(n_buchas):
+        r, c = divmod(i, cols_b)
+        pecas.append(dict(nome=f"Bucha_Centro_{i:02d}", tipo="bucha", mesh=mb, placa=1, od=od, furo=furo,
+                          pos=(CENTRO[0] + (c - (cols_b - 1) / 2) * pb, y0 + B_FLANGE_D / 2 + r * pb)))
+    y_t = y0 + alt_b + gap + T_FLANGE_D / 2
+    nome_t = f"Tampa{d_pino:.2f}".replace(".", "_")
+    for j in range(n_tampas):
+        r, c = divmod(j, cols_t)
+        pecas.append(dict(nome=f"{nome_t}_{j:02d}", tipo="tampa", mesh=mt, placa=1, d_pino=d_pino,
+                          pos=(CENTRO[0] + (c - (cols_t - 1) / 2) * pc, y_t + r * pc)))
+    return pecas, dict(d_pino=d_pino, od=od, furo=furo)
+
+
 # ─────────────────────────────────── Miniaturas ──────────────────────────────────────
 def renderizar(pecas, w, h, modo="iso", cores=None, yaw=-32.0, pitch=48.0):
     """Renderização simples (painter's algorithm) para as miniaturas do projeto."""
@@ -216,6 +248,26 @@ def renderizar(pecas, w, h, modo="iso", cores=None, yaw=-32.0, pitch=48.0):
     return img.resize((w, h), Image.LANCZOS)
 
 
+def aplicar_petg(ps: dict, slot: int, cor: str = "#000000"):
+    """Troca o filamento do `slot` (1-based) pelo perfil oficial Generic PETG @BBL A1.
+    Só mexe nas chaves que o projeto já tem como lista por filamento; as demais posições ficam intactas.
+    Devolve a lista de chaves alteradas."""
+    n, i = len(ps["filament_type"]), slot - 1
+    petg = json.load(open(PERFIL_PETG, encoding="utf-8"))
+    tocadas = []
+    for k, v in petg.items():
+        if k in _META_PERFIL or k not in ps or not (isinstance(ps[k], list) and len(ps[k]) == n):
+            continue
+        if isinstance(v, list) and len(v) != 1:
+            continue
+        ps[k][i] = v[0] if isinstance(v, list) else v
+        tocadas.append(k)
+    ps["filament_settings_id"][i] = "Generic PETG @BBL A1"
+    ps["filament_ids"][i] = petg["filament_id"]
+    ps["filament_colour"][i] = cor
+    return tocadas
+
+
 # ──────────────────────────────── Escrita do projeto .3mf ────────────────────────────
 def _uuid(chave: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "tampas_haste_aco/" + chave))
@@ -233,11 +285,15 @@ def origem_placa(k: int, n: int):
     return (k % cols) * STRIDE, -(k // cols) * STRIDE
 
 
-def escrever_projeto(caminho: Path, pecas, titulo: str, nomes_placas=None, descricao: str = ""):
+def escrever_projeto(caminho: Path, pecas, titulo: str, nomes_placas=None, descricao: str = "",
+                     extruder: int = 1, ajustar_config=None, bed_json: str = "textured_plate"):
     import io
-    import json
     with zipfile.ZipFile(BASE_3MF) as z:
         project_settings = z.read("Metadata/project_settings.config")
+    if ajustar_config:                       # altera o JSON do perfil do projeto (ex.: filamento, tipo de mesa)
+        ps = json.loads(project_settings)
+        ajustar_config(ps)
+        project_settings = json.dumps(ps, indent=4, ensure_ascii=False).encode("utf-8")
 
     n_placas = max(p.get("placa", 1) for p in pecas)
     nomes_placas = nomes_placas or [""] * n_placas
@@ -279,7 +335,7 @@ def escrever_projeto(caminho: Path, pecas, titulo: str, nomes_placas=None, descr
         cfg_obj.append(
             f'  <object id="{top_id}">\n'
             f'    <metadata key="name" value="{p["nome"]}"/>\n'
-            '    <metadata key="extruder" value="1"/>\n'
+            f'    <metadata key="extruder" value="{extruder}"/>\n'
             '    <metadata key="enable_support" value="0"/>\n'
             '    <metadata key="brim_type" value="no_brim"/>\n'
             '    <metadata key="ironing_type" value="no ironing"/>\n'
@@ -327,8 +383,8 @@ def escrever_projeto(caminho: Path, pecas, titulo: str, nomes_placas=None, descr
         bb = [b["bbox"] for b in bbox_placa[k]]
         arqs[f"Metadata/plate_{k}.json"] = json.dumps({
             "bbox_all": [min(b[0] for b in bb), min(b[1] for b in bb), max(b[2] for b in bb), max(b[3] for b in bb)],
-            "bbox_objects": bbox_placa[k], "bed_type": "textured_plate", "filament_colors": [], "filament_ids": [],
-            "first_extruder": 0, "first_layer_time": 600.0, "is_seq_print": False, "nozzle_diameter": 0.4, "version": 2})
+            "bbox_objects": bbox_placa[k], "bed_type": bed_json, "filament_colors": [], "filament_ids": [],
+            "first_extruder": extruder - 1, "first_layer_time": 600.0, "is_seq_print": False, "nozzle_diameter": 0.4, "version": 2})
     arqs["Metadata/model_settings.config"] = "\n".join(
         ['<?xml version="1.0" encoding="UTF-8"?>', "<config>", *cfg_obj, *placas_xml, "</config>"])
     arqs["Metadata/cut_information.xml"] = ('<?xml version="1.0" encoding="utf-8"?>\n<objects>\n' + "\n".join(
@@ -468,7 +524,8 @@ def preview_producao(png: Path, pecas, esc, tn: int, bn: int):
     import matplotlib.pyplot as plt
     n = max(p["placa"] for p in pecas)
     cols = min(n, 3)
-    fig, axs = plt.subplots(-(-n // cols), cols, figsize=(5.2 * cols, 5.4 * -(-n // cols) + 1.2), dpi=100, squeeze=False)
+    lado = 5.2 if cols > 1 else 10.0
+    fig, axs = plt.subplots(-(-n // cols), cols, figsize=(lado * cols, (lado + 0.2) * -(-n // cols) + 1.2), dpi=100, squeeze=False)
     for ax in axs.ravel():
         ax.axis("off")
     for k in range(1, n + 1):
@@ -483,8 +540,8 @@ def preview_producao(png: Path, pecas, esc, tn: int, bn: int):
                     ax.plot(seg[:, 0] + p["pos"][0], seg[:, 1] + p["pos"][1], color=cor, lw=lw)
         ax.add_patch(plt.Rectangle((0, 0), 256, 256, fill=False, ec="#34a853", ls="--"))
         ax.set_xlim(-5, 261); ax.set_ylim(-5, 261); ax.set_aspect("equal")
-        tipo = sub[0]["tipo"]
-        ax.set_title(f"Placa {k} — " + (f"{len(sub)} buchas nº {bn}" if tipo == "bucha" else f"{len(sub)} tampas nº {tn}"), fontsize=10)
+        nb_, nt_ = sum(q["tipo"] == "bucha" for q in sub), sum(q["tipo"] == "tampa" for q in sub)
+        ax.set_title(f"Placa {k} — " + " + ".join(([f"{nb_} buchas nº {bn}"] if nb_ else []) + ([f"{nt_} tampas nº {tn}"] if nt_ else [])), fontsize=10)
     fig.suptitle(f"PRODUÇÃO — tampa nº {tn} (Ø pino {esc['d_pino']:.2f}) · bucha nº {bn} (corpo Ø {esc['od']:.2f} / furo Ø {esc['furo']:.2f}) · "
                  f"{sum(p['tipo'] == 'tampa' for p in pecas)} tampas + {sum(p['tipo'] == 'bucha' for p in pecas)} buchas", fontsize=11)
     fig.tight_layout()
@@ -503,6 +560,9 @@ def main():
     ap.add_argument("--qtd-tampas", type=int, default=24)
     ap.add_argument("--qtd-buchas", type=int, default=24)
     ap.add_argument("--por-placa", type=int, default=6, help="peças por placa (padrão dos arquivos antigos: 6)")
+    ap.add_argument("--uma-placa", action="store_true", help="tudo na mesma placa, bem apertado")
+    ap.add_argument("--petg-slot", type=int, default=0, help="usa o perfil oficial Generic PETG @BBL A1 neste slot do AMS (1–4) e atribui as peças a ele")
+    ap.add_argument("--cama", default=None, help='tipo de mesa: "Cool Plate", "High Temp Plate", "Textured PEI Plate", "Engineering Plate", "Supertack Plate"')
     a = ap.parse_args()
     saida = Path(a.saida); saida.mkdir(parents=True, exist_ok=True)
 
@@ -510,13 +570,19 @@ def main():
         if not (a.tampa and a.bucha):
             ap.error("--producao exige --tampa N e --bucha N (números da placa de teste)")
         nome = a.nome or "TAMPAS_BUCHAS_HASTE_ACO_producao_v1"
-        pecas, esc = montar_producao(a.tampa, a.bucha, a.qtd_tampas, a.qtd_buchas, a.por_placa)
+        if a.uma_placa:
+            pecas, esc = montar_producao_1placa(a.tampa, a.bucha, a.qtd_tampas, a.qtd_buchas)
+        else:
+            pecas, esc = montar_producao(a.tampa, a.bucha, a.qtd_tampas, a.qtd_buchas, a.por_placa)
         n_pl = max(p["placa"] for p in pecas)
         nomes, cont = [], {"bucha": 0, "tampa": 0}
         tot = {t: -(-sum(p["tipo"] == t for p in pecas) // a.por_placa) for t in cont}
         for k in range(1, n_pl + 1):
             sub = [p for p in pecas if p["placa"] == k]
             t = sub[0]["tipo"]
+            if a.uma_placa:
+                nomes.append(f"Producao {a.qtd_buchas} buchas + {a.qtd_tampas} tampas" + (" - PETG preto" if a.petg_slot else ""))
+                continue
             cont[t] += 1
             if t == "bucha":
                 nomes.append(f"Buchas {len(sub)}un - RackFuro21_05 TuboExt19_10 - corpo {esc['od']:.2f} furo {esc['furo']:.2f} ({cont[t]}/{tot[t]})")
@@ -524,7 +590,23 @@ def main():
                 nomes.append(f"Tampas {len(sub)}un - TuboID16_26 - Pino{esc['d_pino']:.2f} ({cont[t]}/{tot[t]})")
         descr = (f"Producao: tampa no {a.tampa} (pino {esc['d_pino']:.2f}) e bucha no {a.bucha} (corpo {esc['od']:.2f} / furo {esc['furo']:.2f}), "
                  f"escolhidas no teste v2 de {DATA}. Haste: 19,10 / 16,26.")
-        escrever_projeto(saida / f"{nome}.3mf", pecas, nome, nomes, descr)
+        mapa_cama = {"Cool Plate": "cool_plate", "Engineering Plate": "eng_plate", "High Temp Plate": "hot_plate",
+                     "Textured PEI Plate": "textured_plate", "Supertack Plate": "supertack_plate"}
+        if a.cama and a.cama not in mapa_cama:
+            ap.error(f"--cama deve ser um de: {', '.join(mapa_cama)}")
+
+        def ajustar(ps):
+            if a.petg_slot:
+                aplicar_petg(ps, a.petg_slot)
+            if a.cama:
+                ps["curr_bed_type"] = a.cama
+        if a.petg_slot:
+            descr += f" Filamento: PETG preto (Generic PETG @BBL A1) no slot {a.petg_slot} do AMS."
+        if a.cama:
+            descr += f" Mesa: {a.cama}."
+        escrever_projeto(saida / f"{nome}.3mf", pecas, nome, nomes, descr, extruder=a.petg_slot or 1,
+                         ajustar_config=ajustar if (a.petg_slot or a.cama) else None,
+                         bed_json=mapa_cama.get(a.cama, "textured_plate"))
         if not a.sem_preview:
             preview_producao(saida / f"{nome}_preview.png", pecas, esc, a.tampa, a.bucha)
         print(f"{len(pecas)} peças em {n_pl} placas → {saida / nome}.3mf")
