@@ -49,7 +49,8 @@ na produção volta a 23,4. Corpo de 9 mm + flange de 1,5 mm, como no projeto an
 
 ## Quantidades (informadas em 26/11/2026)
 - 24 tampas (6 hastes × 2 pontas × 2 móveis) e 24 buchas (2 móveis → 12 por móvel).
-- Produção: placa 1 = 24 buchas (3 × 8); placas 2 a 5 = 6 tampas cada (como no projeto antigo).
+- Produção: 8 placas de 6 peças, no padrão dos arquivos antigos `Tampas_6un` / `Buchas_6un` (mesma grade, posições e nomes):
+  placas 1 a 4 = buchas, placas 5 a 8 = tampas.
 
 ## Resultado do teste (27/11/2026)
 - **Bucha nº 6** (corpo 21,15 / furo 19,50) e **tampa nº 7** (pino 16,60): encaixe perfeito em 12 furos/pontas.
@@ -82,11 +83,13 @@ na produção volta a 23,4. Corpo de 9 mm + flange de 1,5 mm, como no projeto an
 
 ## Arquivos
 - `TAMPAS_BUCHAS_HASTE_ACO_teste_v2.3mf` — projeto completo, 1 placa, 18 objetos nomeados (`TAMPA_01_P16.00`, `BUCHA_1_OD20.65_F19.00`…)
-- `TAMPAS_BUCHAS_HASTE_ACO_producao_v1.3mf` — **produção**: tampa nº 7 × 24 + bucha nº 6 × 24, 5 placas, sem números
-  (`python3 gerar_projeto.py --producao --tampa 7 --bucha 6`). ≈ 124 g no total (PrusaSlicer, 3 paredes, 5 % de preenchimento).
+- `TAMPAS_BUCHAS_HASTE_ACO_producao_v2.3mf` — **produção**: bucha nº 6 × 24 (placas 1–4) + tampa nº 7 × 24 (placas 5–8), 6 por
+  placa, sem números, nomes `Bucha_Centro_00…23` e `Tampa16_60_00…23` (`python3 gerar_projeto.py --producao --tampa 7 --bucha 6
+  --nome TAMPAS_BUCHAS_HASTE_ACO_producao_v2`). ≈ 124 g no total (PrusaSlicer, 3 paredes, 5 % de preenchimento):
+  ≈ 4,9 g por placa de buchas e ≈ 26 g por placa de tampas.
   Posições das placas 2–5 seguem o que se sabe do formato do Bambu Studio (não testado no Studio): se as peças
   aparecerem fora da placa, usar "Arrange all" (A) ou abrir placa por placa.
 - `TAMPAS_BUCHAS_HASTE_ACO_teste_v2_placa.stl` — mesma placa em um único STL
 - `TAMPAS_BUCHAS_HASTE_ACO_teste_v2_preview.png` / `_3d.png` — conferência visual
 - `gerar_projeto.py` (gerador) · `verificar_projeto.py` (confere o .3mf: malhas, diâmetros, números gravados)
-- `projeto_original/` — tampas e buchas antigas · `v1_obsoleto/` — primeira tentativa (já substituída)
+- `projeto_original/` — tampas e buchas antigas · `v1_obsoleto/` — primeira tentativa e a produção v1 (24 buchas numa placa só), já substituídas

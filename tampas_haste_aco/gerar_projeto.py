@@ -137,27 +137,29 @@ def montar_pecas():
     return pecas
 
 
-def montar_producao(tn: int, bn: int, n_tampas: int, n_buchas: int, tampas_por_placa: int = 6):
-    """Placas de produção com as peças escolhidas no teste (tn = nº da tampa, bn = nº da bucha).
-    Buchas: 3 × 8 por placa (passo 27, flange 23,4). Tampas: 3 × 2 por placa (passo 40, como no projeto antigo)."""
+def montar_producao(tn: int, bn: int, n_tampas: int, n_buchas: int, por_placa: int = 6):
+    """Placas de produção com as peças escolhidas no teste (tn = nº da tampa, bn = nº da bucha),
+    no padrão dos arquivos `Tampas_6un` / `Buchas_6un`: 6 por placa, grade 3 × 2, mesmas posições e nomes.
+      tampas: passo 40, centros x = 88/128/168, y = 108/148  → nomes `Tampa16_60_00`…
+      buchas: passo 36, centros x = 92/128/164, y = 112/148  → nomes `Bucha_Centro_00`…
+    Placas 1…N das buchas primeiro, depois as das tampas."""
     d_pino, od, furo = T_PINOS[tn - 1], B_OD[bn - 1], B_FURO[bn - 1]
     mb = para_trimesh(bucha(od, furo, 0, B_FLANGE_D))
     mt = para_trimesh(tampa(d_pino, 0))
     pecas, placa = [], 0
-    for ini in range(0, n_buchas, 24):
+    for ini in range(0, n_buchas, por_placa):
         placa += 1
-        lote = min(24, n_buchas - ini)
-        linhas = -(-lote // 8)
-        for i in range(lote):
-            r, c = divmod(i, 8)
-            pecas.append(dict(nome=f"BUCHA_B{bn}_{ini + i + 1:02d}", tipo="bucha", mesh=mb, placa=placa, od=od, furo=furo,
-                              pos=(CENTRO[0] + (c - 3.5) * 27, CENTRO[1] + ((linhas - 1) / 2 - r) * 27)))
-    for ini in range(0, n_tampas, tampas_por_placa):
+        for i in range(min(por_placa, n_buchas - ini)):
+            r, c = divmod(i, 3)
+            pecas.append(dict(nome=f"Bucha_Centro_{ini + i:02d}", tipo="bucha", mesh=mb, placa=placa, od=od, furo=furo,
+                              pos=(CENTRO[0] + (c - 1) * 36, CENTRO[1] - 16 + r * 36)))
+    nome_t = f"Tampa{d_pino:.2f}".replace(".", "_")
+    for ini in range(0, n_tampas, por_placa):
         placa += 1
-        for j in range(min(tampas_por_placa, n_tampas - ini)):
+        for j in range(min(por_placa, n_tampas - ini)):
             r, c = divmod(j, 3)
-            pecas.append(dict(nome=f"TAMPA_T{tn}_{ini + j + 1:02d}", tipo="tampa", mesh=mt, placa=placa, d_pino=d_pino,
-                              pos=(CENTRO[0] + (c - 1) * 40, CENTRO[1] + (0.5 - r) * 40)))
+            pecas.append(dict(nome=f"{nome_t}_{ini + j:02d}", tipo="tampa", mesh=mt, placa=placa, d_pino=d_pino,
+                              pos=(CENTRO[0] + (c - 1) * 40, CENTRO[1] - 20 + r * 40)))
     return pecas, dict(d_pino=d_pino, od=od, furo=furo)
 
 
@@ -500,7 +502,7 @@ def main():
     ap.add_argument("--bucha", type=int, help="nº da bucha escolhida no teste (1–8)")
     ap.add_argument("--qtd-tampas", type=int, default=24)
     ap.add_argument("--qtd-buchas", type=int, default=24)
-    ap.add_argument("--tampas-por-placa", type=int, default=6)
+    ap.add_argument("--por-placa", type=int, default=6, help="peças por placa (padrão dos arquivos antigos: 6)")
     a = ap.parse_args()
     saida = Path(a.saida); saida.mkdir(parents=True, exist_ok=True)
 
@@ -508,12 +510,18 @@ def main():
         if not (a.tampa and a.bucha):
             ap.error("--producao exige --tampa N e --bucha N (números da placa de teste)")
         nome = a.nome or "TAMPAS_BUCHAS_HASTE_ACO_producao_v1"
-        pecas, esc = montar_producao(a.tampa, a.bucha, a.qtd_tampas, a.qtd_buchas, a.tampas_por_placa)
+        pecas, esc = montar_producao(a.tampa, a.bucha, a.qtd_tampas, a.qtd_buchas, a.por_placa)
         n_pl = max(p["placa"] for p in pecas)
-        nomes = []
+        nomes, cont = [], {"bucha": 0, "tampa": 0}
+        tot = {t: -(-sum(p["tipo"] == t for p in pecas) // a.por_placa) for t in cont}
         for k in range(1, n_pl + 1):
             sub = [p for p in pecas if p["placa"] == k]
-            nomes.append(f"{'BUCHAS' if sub[0]['tipo'] == 'bucha' else 'TAMPAS'} {len(sub)} un.")
+            t = sub[0]["tipo"]
+            cont[t] += 1
+            if t == "bucha":
+                nomes.append(f"Buchas {len(sub)}un - RackFuro21_05 TuboExt19_10 - corpo {esc['od']:.2f} furo {esc['furo']:.2f} ({cont[t]}/{tot[t]})")
+            else:
+                nomes.append(f"Tampas {len(sub)}un - TuboID16_26 - Pino{esc['d_pino']:.2f} ({cont[t]}/{tot[t]})")
         descr = (f"Producao: tampa no {a.tampa} (pino {esc['d_pino']:.2f}) e bucha no {a.bucha} (corpo {esc['od']:.2f} / furo {esc['furo']:.2f}), "
                  f"escolhidas no teste v2 de {DATA}. Haste: 19,10 / 16,26.")
         escrever_projeto(saida / f"{nome}.3mf", pecas, nome, nomes, descr)
