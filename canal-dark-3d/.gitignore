@@ -1,0 +1,16 @@
+# segredos — NUNCA versionar
+secrets/
+client_secret*.json
+token*.json
+config.yaml
+.env
+
+# gerados
+inbox/
+work/
+output/
+research/
+assets/music/
+__pycache__/
+.pytest_cache/
+*.pyc

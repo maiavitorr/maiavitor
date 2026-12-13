@@ -1,0 +1,28 @@
+# Copie para config.yaml (ele é ignorado pelo git) e ajuste. Só o que você quer mudar precisa estar aqui;
+# o restante vem dos padrões em cdark/config.py.
+
+metadata:
+  language: pt-BR              # para público maior e RPM mais alto, teste "en" (texto em inglês)
+  channel_name: ""             # nome do canal
+  model: claude-opus-5-5       # troque por um modelo mais barato (ex.: claude-haiku-5-5) se preferir
+  extra_notes: ""              # ex.: "tema: pets em 3D; sempre mencionar que é PLA"
+
+upload:
+  privacy: private             # projeto de API sem auditoria só aceita private
+  contains_synthetic_media: false   # marque true se usar voz sintética realista ou imagem alterada por IA
+  schedule:
+    enabled: true
+    timezone: America/Sao_Paulo
+    hour: 18
+    per_day: 1
+
+printer:
+  host: "192.168.0.50"         # IP da A1 (App Bambu > Dispositivo > Rede). Código de acesso: variável BAMBU_ACCESS_CODE
+
+research:
+  region: BR                   # troque para US para olhar o mercado em inglês
+  language: pt
+  queries:
+    - impressão 3d timelapse
+    - bambu lab a1 timelapse
+    - 3d printing timelapse satisfying
